@@ -44,11 +44,11 @@ The dashboard is organized into several analytical tabs, each providing a unique
   Uncover hidden buying patterns with **Market Basket Analysis**.  
   Discover which products are frequently purchased together to optimize cross-selling.
 
-- **📈 12-Month Sales Forecast**  
-  Using a **SARIMA time-series model**, the dashboard projects your sales for the next 12 months with confidence intervals.
+- **📈 12-Week Sales Forecast**  
+  Weekly sales are backtested on the last 8 weeks across a naive baseline, **SARIMA** and **Holt's linear trend**; the model with the lowest MAPE forecasts the next 12 weeks with a 95% interval (on the sample data: Holt, 8.2% MAPE vs 13.3% for naive).
 
 - **💔 Churn Prediction**  
-  Identify customers likely to churn with a **logistic regression model** and take proactive retention actions.
+  A **time-based churn label** (no purchase in the 90 days after a cutoff) avoids label leakage. Features use only pre-cutoff data, and a scaled **logistic regression** is evaluated on a hold-out set (on the sample data: ROC-AUC 0.74 vs 0.67 for a recency-only baseline, 69% precision in the top-risk decile).
 
 ---
 
@@ -82,7 +82,12 @@ To use this dashboard, you must upload a CSV file containing transactional data 
    ```arduino
    pip install -r requirements.txt
    ```
-4. **Run the Streamlit App**
+4. **Run the Tests**
+   ```bash
+   pip install pytest
+   pytest -q
+   ```
+5. **Run the Streamlit App**
    ```arduino
    streamlit run app.py
    ```
@@ -96,5 +101,5 @@ To use this dashboard, you must upload a CSV file containing transactional data 
 | **Plotly Express**  | Interactive data visualizations |
 | **Lifetimes**       | Customer Lifetime Value (CLV) modeling |
 | **MLxtend**         | Market Basket Analysis (Association Rules) |
-| **Statsmodels**     | Time-series forecasting (SARIMA) |
+| **Statsmodels**     | Time-series forecasting (SARIMA, Holt) |
 | **Scikit-learn**    | Churn prediction modeling (Logistic Regression) |
