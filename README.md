@@ -54,8 +54,11 @@ The dashboard is organized into several analytical tabs, each providing a unique
 
 ---
 
-## 📋 Data Requirements
-To use this dashboard, you must upload a CSV file containing transactional data with the following columns:
+## 📋 Data
+
+The app opens on a **bundled sample**: the [UCI Online Retail dataset](https://archive.ics.uci.edu/dataset/352/online+retail) (Chen, Sain & Guo, 2012; CC BY 4.0). It holds 541,909 transactions from a UK online gift retailer, Dec 2010 to Dec 2011, stored as `data/online_retail.parquet` (3 MB instead of a 45 MB CSV).
+
+To analyse your own data, choose **Upload CSV** in the sidebar. The file needs these columns:
 
 - **InvoiceNo**: Unique identifier for each transaction  
 - **StockCode**: Unique identifier for each product  
@@ -97,11 +100,22 @@ CI (GitHub Actions) runs lint, format check, a `requirements.txt`/lockfile consi
 
 ```
 app.py               Streamlit UI only
+data/                Bundled sample dataset (Parquet)
 analytics.py         Cleaning, RFM, cohorts, CLV, market basket, forecast, churn (no Streamlit imports)
 tests/               pytest unit tests + Streamlit AppTest smoke test
 pyproject.toml       Dependencies and tool config (uv.lock pins exact versions)
 requirements.txt     Generated from uv.lock for hosts like Streamlit Community Cloud
 ```
+
+## ☁️ Deployment
+
+The app runs on **Streamlit Community Cloud** with no extra configuration:
+
+1. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub, and click **Create app**.
+2. Pick this repository, branch `main`, main file `app.py`. Under *Advanced settings*, choose Python **3.11**.
+3. Deploy. Dependencies install from the lockfile-generated `requirements.txt`.
+
+**Resource notes:** a cold start computes every analysis in about 7 s, and results are then cached and shared across visitors. Peak memory is about 0.9 GB, mostly inside mlxtend's FP-Growth, so 512 MB free tiers (e.g. Render free) are too small. Streamlit Community Cloud and Hugging Face Spaces both work.
 
 ## 🛠️ Key Technologies & Libraries
 

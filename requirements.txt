@@ -100,8 +100,10 @@ plotly==6.3.0
     # via retailmind
 protobuf==6.33.6
     # via streamlit
-pyarrow==26.0.1
-    # via streamlit
+pyarrow==21.0.0
+    # via
+    #   retailmind
+    #   streamlit
 pydeck==0.9.3
     # via streamlit
 pyparsing==3.3.3

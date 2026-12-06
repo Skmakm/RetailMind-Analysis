@@ -1,4 +1,5 @@
 import logging
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -6,6 +7,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import analytics as an
+
+SAMPLE_DATA = Path(__file__).parent / "data" / "online_retail.parquet"
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("retailmind")
@@ -41,6 +44,11 @@ def convert_df_to_csv(df):
 def load_and_clean_data(uploaded_file):
     raw = pd.read_csv(uploaded_file, encoding="ISO-8859-1", dtype={"InvoiceNo": str, "StockCode": str})
     return an.clean_transactions(raw)
+
+
+@st.cache_data(show_spinner="Loading sample dataset...")
+def load_sample_data():
+    return an.clean_transactions(pd.read_parquet(SAMPLE_DATA))
 
 
 @st.cache_data
@@ -86,35 +94,46 @@ def kpi(col, label, value):
 st.title("RetailMind Analysis")
 st.markdown("---")
 
-st.sidebar.header("Controls")
-uploaded_file = st.sidebar.file_uploader("Upload your CSV file", type="csv")
+st.sidebar.header("Data")
+source = st.sidebar.radio(
+    "Data source",
+    ["Sample dataset", "Upload CSV"],
+    help="The sample is the UCI Online Retail dataset: a UK online gift retailer, Dec 2010 to Dec 2011.",
+)
 
-if uploaded_file is None:
-    st.header("Welcome to the RetailMind Analysis🔮")
-    st.info("To get started, please upload your sales data in CSV format using the uploader in the sidebar.")
-    with st.expander("Click here to see the required data format"):
-        st.write("""
-        Your CSV file should contain the following columns:
-        - **InvoiceNo**: Unique identifier for each transaction (cancellations start with "C").
-        - **StockCode**: Unique identifier for each product.
-        - **Description**: The name of the product.
-        - **Quantity**: The number of items sold in the transaction.
-        - **InvoiceDate**: The date and time of the transaction (e.g., `MM/DD/YYYY HH:MM`).
-        - **UnitPrice**: The price of a single item.
-        - **CustomerID**: A unique identifier for each customer.
-        - **Country**: The country where the transaction occurred.
-        """)
-    st.stop()
-
-try:
-    df, clean_report = load_and_clean_data(uploaded_file)
-except an.DataValidationError as e:
-    st.error(str(e))
-    st.stop()
-except (pd.errors.ParserError, UnicodeDecodeError, ValueError) as e:
-    logger.exception("Failed to read uploaded file")
-    st.error(f"Could not read the file: {e}")
-    st.stop()
+if source == "Upload CSV":
+    uploaded_file = st.sidebar.file_uploader("Upload your CSV file", type="csv")
+    if uploaded_file is None:
+        st.header("Upload your sales data 🔮")
+        st.info("Upload a CSV in the sidebar, or switch the data source back to the sample dataset.")
+        with st.expander("Required data format", expanded=True):
+            st.write("""
+            Your CSV file should contain the following columns:
+            - **InvoiceNo**: Unique identifier for each transaction (cancellations start with "C").
+            - **StockCode**: Unique identifier for each product.
+            - **Description**: The name of the product.
+            - **Quantity**: The number of items sold in the transaction.
+            - **InvoiceDate**: The date and time of the transaction (e.g., `MM/DD/YYYY HH:MM`).
+            - **UnitPrice**: The price of a single item.
+            - **CustomerID**: A unique identifier for each customer.
+            - **Country**: The country where the transaction occurred.
+            """)
+        st.stop()
+    try:
+        df, clean_report = load_and_clean_data(uploaded_file)
+    except an.DataValidationError as e:
+        st.error(str(e))
+        st.stop()
+    except (pd.errors.ParserError, UnicodeDecodeError, ValueError) as e:
+        logger.exception("Failed to read uploaded file")
+        st.error(f"Could not read the file: {e}")
+        st.stop()
+else:
+    df, clean_report = load_sample_data()
+    st.caption(
+        "Showing the **UCI Online Retail** sample dataset (UK online gift retailer, Dec 2010 to Dec 2011). "
+        "Switch to *Upload CSV* in the sidebar to analyse your own data."
+    )
 
 if df.empty:
     st.error("No valid transactions remain after cleaning. Please check the file.")

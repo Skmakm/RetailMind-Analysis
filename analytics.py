@@ -57,12 +57,10 @@ def clean_transactions(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
     is_cancel = df["InvoiceNo"].str.startswith("C")
     cancels = df[is_cancel]
-    cancel_keys = set(zip(cancels["CustomerID"], cancels["StockCode"], -cancels["Quantity"], strict=True))
+    key_cols = ["CustomerID", "StockCode", "Quantity"]
+    cancel_keys = pd.MultiIndex.from_frame(cancels[key_cols].assign(Quantity=-cancels["Quantity"]))
     df = df[~is_cancel]
-    keys = pd.Series(
-        list(zip(df["CustomerID"], df["StockCode"], df["Quantity"], strict=True)), index=df.index
-    )
-    cancelled_purchase = keys.isin(cancel_keys)
+    cancelled_purchase = pd.MultiIndex.from_frame(df[key_cols]).isin(cancel_keys)
     df = df[~cancelled_purchase]
     report["cancellations"] = int(is_cancel.sum())
     report["cancelled_purchases"] = int(cancelled_purchase.sum())
@@ -172,7 +170,8 @@ def compute_association_rules(df: pd.DataFrame, min_support: float = 0.01) -> pd
     if d.empty:
         return pd.DataFrame()
 
-    basket = pd.crosstab(d["InvoiceNo"], d["Description"]) > 0
+    pairs = d[["InvoiceNo", "Description"]].drop_duplicates()
+    basket = pd.Series(True, index=pd.MultiIndex.from_frame(pairs)).unstack(fill_value=False)
     itemsets = fpgrowth(basket, min_support=min_support, use_colnames=True)
     if itemsets.empty:
         return pd.DataFrame()
@@ -401,8 +400,12 @@ def _fit_clv_models(frequency, recency, T, monetary):
     repeat = (frequency > 0) & (monetary > 0)  # Gamma-Gamma needs repeat customers with positive spend
     for pen in CLV_PENALIZERS:
         try:
-            bgf = BetaGeoFitter(penalizer_coef=pen).fit(frequency, recency, T)
-            ggf = GammaGammaFitter(penalizer_coef=pen).fit(frequency[repeat], monetary[repeat])
+            with warnings.catch_warnings():
+                # lifetimes computes parameter standard errors from the Hessian after fitting; with a
+                # penalizer that can take sqrt of a negative. We never use those errors, only predictions.
+                warnings.filterwarnings("ignore", "invalid value encountered in sqrt", RuntimeWarning)
+                bgf = BetaGeoFitter(penalizer_coef=pen).fit(frequency, recency, T)
+                ggf = GammaGammaFitter(penalizer_coef=pen).fit(frequency[repeat], monetary[repeat])
             return bgf, ggf, pen
         except ConvergenceError:
             logger.info("CLV models did not converge with penalizer %.2f, retrying", pen)

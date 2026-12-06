@@ -51,8 +51,15 @@ def _run_app(csv_path):
         st.sidebar.file_uploader = original.__get__(st.sidebar)
 
 
-def test_app_renders_all_tabs(sample_csv):
+def _assert_full_dashboard(at):
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.error, [e.value for e in at.error]
+    assert len(at.tabs) == 7
+
+
+def test_app_renders_all_tabs_from_upload(sample_csv):
     at = AppTest.from_function(_run_app, args=(sample_csv,), default_timeout=120).run()
+    at.sidebar.radio[0].set_value("Upload CSV").run()
     assert not at.exception, [e.value for e in at.exception]
     assert not at.error, [e.value for e in at.error]
     assert len(at.tabs) == 7
@@ -63,7 +70,16 @@ def test_app_renders_all_tabs(sample_csv):
     assert "How accurate is it? (holdout backtest)" in [s.value for s in at.subheader]
 
 
-def test_app_shows_welcome_without_upload():
-    at = AppTest.from_file("app.py", default_timeout=30).run()
+def test_upload_mode_prompts_for_file():
+    at = AppTest.from_file("app.py", default_timeout=120).run()
+    at.sidebar.radio[0].set_value("Upload CSV").run()
     assert not at.exception
-    assert any("upload" in i.value.lower() for i in at.info)
+    assert len(at.tabs) == 0
+    assert any("upload a csv" in i.value.lower() for i in at.info)
+
+
+def test_sample_dataset_is_default():
+    at = AppTest.from_file("app.py", default_timeout=180).run()
+    _assert_full_dashboard(at)
+    assert at.sidebar.radio[0].value == "Sample dataset"
+    assert any("UCI Online Retail" in c.value for c in at.caption)

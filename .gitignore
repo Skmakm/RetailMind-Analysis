@@ -19,3 +19,6 @@ __pycache__/
 
 # Test cache
 .pytest_cache/
+
+# Raw dataset (the app ships data/online_retail.parquet instead)
+OnlineRetail.csv
