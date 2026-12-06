@@ -9,6 +9,8 @@ import streamlit as st
 import analytics as an
 
 SAMPLE_DATA = Path(__file__).parent / "data" / "online_retail.parquet"
+SAMPLE_RULES = Path(__file__).parent / "data" / "sample_rules.parquet"  # scripts/precompute_rules.py
+MAX_CACHED_FILTERS = 10  # results kept per analysis; bounds memory as users try filter combinations
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("retailmind")
@@ -27,7 +29,6 @@ st.markdown(
     }
     .kpi-card h3 { margin: 0; font-size: 1.2rem; color: #a0a0a0; }
     .kpi-card p { margin: 0; font-size: 2.5rem; font-weight: bold; }
-    .stTabs [role="tablist"] { justify-content: center; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -35,53 +36,60 @@ st.markdown(
 
 
 # ---------------------------------------------------------------- cached wrappers
-@st.cache_data
+@st.cache_data(max_entries=MAX_CACHED_FILTERS)
 def convert_df_to_csv(df):
     return df.to_csv(index=False).encode("utf-8")
 
 
-@st.cache_data
+@st.cache_data(max_entries=3)
 def load_and_clean_data(uploaded_file):
     raw = pd.read_csv(uploaded_file, encoding="ISO-8859-1", dtype={"InvoiceNo": str, "StockCode": str})
     return an.clean_transactions(raw)
 
 
-@st.cache_data(show_spinner="Loading sample dataset...")
+@st.cache_resource(show_spinner="Loading sample dataset...")
 def load_sample_data():
+    # cache_resource: one shared copy for all sessions instead of an unpickled copy per rerun.
+    # The app only reads this frame (filtering creates new frames), so sharing is safe.
     return an.clean_transactions(pd.read_parquet(SAMPLE_DATA))
 
 
-@st.cache_data
+@st.cache_resource
+def load_sample_rules():
+    return an.rules_from_frame(pd.read_parquet(SAMPLE_RULES))
+
+
+@st.cache_data(max_entries=MAX_CACHED_FILTERS)
 def cached_rfm(df):
     return an.compute_rfm(df)
 
 
-@st.cache_data
+@st.cache_data(max_entries=MAX_CACHED_FILTERS)
 def cached_retention(df):
     return an.compute_retention(df)
 
 
-@st.cache_data
+@st.cache_data(max_entries=MAX_CACHED_FILTERS)
 def cached_clv(df):
     return an.predict_clv(df)
 
 
-@st.cache_data(show_spinner="Backtesting CLV model...")
+@st.cache_data(show_spinner="Backtesting CLV model...", max_entries=MAX_CACHED_FILTERS)
 def cached_clv_validation(df):
     return an.validate_clv(df)
 
 
-@st.cache_data(show_spinner="Mining association rules...")
+@st.cache_data(show_spinner="Mining association rules...", max_entries=MAX_CACHED_FILTERS)
 def cached_rules(df):
     return an.compute_association_rules(df)
 
 
-@st.cache_data(show_spinner="Backtesting forecast models...")
+@st.cache_data(show_spinner="Backtesting forecast models...", max_entries=MAX_CACHED_FILTERS)
 def cached_forecast(df):
     return an.forecast_sales(df)
 
 
-@st.cache_data(show_spinner="Training churn model...")
+@st.cache_data(show_spinner="Training churn model...", max_entries=MAX_CACHED_FILTERS)
 def cached_churn(df):
     return an.predict_churn(df)
 
@@ -183,22 +191,22 @@ if filtered_df.empty:
     st.warning("No data available for the selected filters. Please adjust your selection.")
     st.stop()
 
-rfm_df = cached_rfm(filtered_df)
-
-tabs = st.tabs(
-    [
-        "📊 Sales Overview",
-        "🎯 RFM Segmentation",
-        "🔄 Cohort Retention",
-        "🔮 Predictive (CLV)",
-        "🛒 Product Affinity",
-        "📈 Sales Forecast",
-        "💔 Churn Prediction",
-    ]
-)
+SECTIONS = [
+    "📊 Sales Overview",
+    "🎯 RFM Segmentation",
+    "🔄 Cohort Retention",
+    "🔮 Predictive (CLV)",
+    "🛒 Product Affinity",
+    "📈 Sales Forecast",
+    "💔 Churn Prediction",
+]
+# One section at a time (instead of st.tabs, which runs every tab on every rerun), so a filter
+# change only recomputes what is on screen.
+section = st.radio("Section", SECTIONS, horizontal=True, key="section", label_visibility="collapsed")
+st.divider()
 
 # ---------------------------------------------------------------- sales overview
-with tabs[0]:
+if section == SECTIONS[0]:
     st.header("Key Performance Indicators")
     c1, c2, c3 = st.columns(3)
     kpi(c1, "Total Sales", f"{cur}{filtered_df['TotalPrice'].sum():,.0f}")
@@ -259,7 +267,8 @@ with tabs[0]:
         )
 
 # ---------------------------------------------------------------- RFM
-with tabs[1]:
+if section == SECTIONS[1]:
+    rfm_df = cached_rfm(filtered_df)
     st.header("Customer Segmentation (RFM Analysis)")
     with st.expander("What is RFM Analysis?"):
         st.write("""
@@ -321,7 +330,7 @@ with tabs[1]:
     )
 
 # ---------------------------------------------------------------- cohort
-with tabs[2]:
+if section == SECTIONS[2]:
     st.header("Customer Retention Cohort Analysis")
     with st.expander("What is Cohort Analysis?"):
         st.write("""
@@ -345,7 +354,7 @@ with tabs[2]:
     st.plotly_chart(fig_cohort, use_container_width=True)
 
 # ---------------------------------------------------------------- CLV
-with tabs[3]:
+if section == SECTIONS[3]:
     st.header("Customer Lifetime Value (CLV) Prediction")
     clv_df = cached_clv(filtered_df)
     if clv_df is not None:
@@ -416,22 +425,33 @@ with tabs[3]:
         )
 
 # ---------------------------------------------------------------- market basket
-with tabs[4]:
+if section == SECTIONS[4]:
     st.header("Product Affinity (Market Basket Analysis)")
     with st.expander("What is Product Affinity?"):
         st.write("""
-            FP-Growth finds product sets that appear together in at least 1% of invoices, and association
-            rules answer: "If a customer buys Product A, what are they likely to buy too?"
+            FP-Growth finds product sets that appear together in at least 1% of invoices (and in at least
+            5 invoices), and association rules of up to 3 products answer: "If a customer buys Product A,
+            what are they likely to buy too?"
             **Lift > 1** means the products are bought together more often than chance would predict.
         """)
+    unfiltered_sample = source == "Sample dataset" and len(filtered_df) == len(df)
     try:
-        rules = cached_rules(filtered_df)
+        # The default sample view uses precomputed rules: FP-Growth is the slowest step (~4 s, ~300 MB).
+        rules = (
+            load_sample_rules() if unfiltered_sample and SAMPLE_RULES.exists() else cached_rules(filtered_df)
+        )
     except MemoryError:
         logger.exception("Market basket analysis ran out of memory")
         st.error("The analysis ran out of memory. Please select a smaller date range or fewer countries.")
         rules = pd.DataFrame()
 
-    if rules.empty:
+    n_invoices = filtered_df["InvoiceNo"].nunique()
+    if n_invoices < an.BASKET_MIN_INVOICES:
+        st.warning(
+            f"Only {n_invoices} invoices match these filters. Basket analysis needs at least "
+            f"{an.BASKET_MIN_INVOICES} to find reliable patterns; try a wider date range or more countries."
+        )
+    elif rules.empty:
         st.warning("No significant product associations found for these filters. Try wider filters.")
     else:
         products_with_rules = sorted({p for s in rules["antecedents"] for p in s})
@@ -449,7 +469,7 @@ with tabs[4]:
         )
 
 # ---------------------------------------------------------------- forecast
-with tabs[5]:
+if section == SECTIONS[5]:
     st.header("12-Week Sales Forecast")
     with st.expander("How does the forecast work?"):
         st.write("""
@@ -509,7 +529,7 @@ with tabs[5]:
         )
 
 # ---------------------------------------------------------------- churn
-with tabs[6]:
+if section == SECTIONS[6]:
     st.header("Customer Churn Prediction")
     churn = cached_churn(filtered_df)
     if churn is not None:
