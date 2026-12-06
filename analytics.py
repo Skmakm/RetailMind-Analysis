@@ -380,24 +380,54 @@ def predict_churn(
 # --------------------------------------------------------------------------- #
 # CLV
 # --------------------------------------------------------------------------- #
-def predict_clv(df: pd.DataFrame, months: int = 12) -> pd.DataFrame | None:
+CLV_PENALIZERS = (0.05, 0.1, 0.3)  # smallest that converges is tried first; < 0.05 diverges on sample data
+
+
+def daily_purchases(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per customer per day. lifetimes counts repeat purchases per day, and its holdout
+    monetary value averages raw rows, so line-item input would understate holdout spend."""
+    return (
+        df.assign(Date=df["InvoiceDate"].dt.normalize())
+        .groupby(["CustomerID", "Date"], as_index=False)["TotalPrice"]
+        .sum()
+    )
+
+
+def _fit_clv_models(frequency, recency, T, monetary):
+    """Fit BG/NBD + Gamma-Gamma, retrying with a stronger penalizer if the optimiser diverges."""
     from lifetimes import BetaGeoFitter, GammaGammaFitter
-    from lifetimes.utils import ConvergenceError, summary_data_from_transaction_data
+    from lifetimes.utils import ConvergenceError
+
+    repeat = (frequency > 0) & (monetary > 0)  # Gamma-Gamma needs repeat customers with positive spend
+    for pen in CLV_PENALIZERS:
+        try:
+            bgf = BetaGeoFitter(penalizer_coef=pen).fit(frequency, recency, T)
+            ggf = GammaGammaFitter(penalizer_coef=pen).fit(frequency[repeat], monetary[repeat])
+            return bgf, ggf, pen
+        except ConvergenceError:
+            logger.info("CLV models did not converge with penalizer %.2f, retrying", pen)
+    return None
+
+
+def predict_clv(df: pd.DataFrame, months: int = 12) -> pd.DataFrame | None:
+    from lifetimes.utils import summary_data_from_transaction_data
 
     summary = summary_data_from_transaction_data(
-        df, customer_id_col="CustomerID", datetime_col="InvoiceDate", monetary_value_col="TotalPrice"
+        daily_purchases(df),
+        customer_id_col="CustomerID",
+        datetime_col="Date",
+        monetary_value_col="TotalPrice",
     )
-    # Gamma-Gamma is only defined for repeat customers with positive spend
-    repeat = summary[(summary["frequency"] > 0) & (summary["monetary_value"] > 0)]
+    repeat = summary[(summary["frequency"] > 0) & (summary["monetary_value"] > 0)].copy()
     if len(repeat) < 20:
         return None
-    try:
-        bgf = BetaGeoFitter(penalizer_coef=0.1).fit(summary["frequency"], summary["recency"], summary["T"])
-        ggf = GammaGammaFitter(penalizer_coef=0.1).fit(repeat["frequency"], repeat["monetary_value"])
-    except ConvergenceError as exc:
-        logger.warning("CLV model did not converge: %s", exc)
+    fitted = _fit_clv_models(
+        summary["frequency"], summary["recency"], summary["T"], summary["monetary_value"]
+    )
+    if fitted is None:
+        logger.warning("CLV models did not converge with any penalizer")
         return None
-    repeat = repeat.copy()
+    bgf, ggf, _ = fitted
     repeat["predicted_clv"] = ggf.customer_lifetime_value(
         bgf,
         repeat["frequency"],
@@ -408,3 +438,71 @@ def predict_clv(df: pd.DataFrame, months: int = 12) -> pd.DataFrame | None:
         discount_rate=0.01,
     )
     return repeat.sort_values("predicted_clv", ascending=False)
+
+
+def _top_share(pred: pd.Series, actual: pd.Series, q: float = 0.2) -> float:
+    """Share of actual holdout revenue earned by the customers ranked in the top `q` by `pred`."""
+    top = pred.rank(ascending=False, method="first") <= q * len(pred)
+    return float(actual[top].sum() / actual.sum()) if actual.sum() else float("nan")
+
+
+def validate_clv(df: pd.DataFrame, holdout_days: int = 90) -> dict | None:
+    """Calibration/holdout backtest: fit on data up to `last - holdout_days`, predict each customer's
+    spend in the holdout window, and compare with what they actually spent and with a naive baseline
+    (each customer's historical daily spend rate x holdout length)."""
+    from lifetimes.utils import calibration_and_holdout_data
+
+    daily = daily_purchases(df)
+    last = daily["Date"].max()
+    cutoff = last - pd.Timedelta(days=holdout_days)
+    if daily["Date"].min() > cutoff - pd.Timedelta(days=holdout_days):
+        return None
+    ch = calibration_and_holdout_data(
+        daily,
+        "CustomerID",
+        "Date",
+        calibration_period_end=cutoff,
+        observation_period_end=last,
+        monetary_value_col="TotalPrice",
+    )
+    if ((ch["frequency_cal"] > 0) & (ch["monetary_value_cal"] > 0)).sum() < 20:
+        return None
+    fitted = _fit_clv_models(ch["frequency_cal"], ch["recency_cal"], ch["T_cal"], ch["monetary_value_cal"])
+    if fitted is None:
+        return None
+    bgf, ggf, pen = fitted
+
+    actual = (
+        daily[daily["Date"] > cutoff]
+        .groupby("CustomerID")["TotalPrice"]
+        .sum()
+        .reindex(ch.index, fill_value=0)
+    )
+    purchases = bgf.conditional_expected_number_of_purchases_up_to_time(
+        holdout_days, ch["frequency_cal"], ch["recency_cal"], ch["T_cal"]
+    )
+    model = purchases * ggf.conditional_expected_average_profit(ch["frequency_cal"], ch["monetary_value_cal"])
+    cal_spend = daily[daily["Date"] <= cutoff].groupby("CustomerID")["TotalPrice"].sum().reindex(ch.index)
+    naive = cal_spend / (ch["T_cal"] + 1) * holdout_days
+
+    def scores(pred):
+        return {
+            "MAE per customer": float((pred - actual).abs().mean()),
+            "Rank correlation (Spearman)": float(pred.corr(actual, method="spearman")),
+            "Top-20% revenue capture": _top_share(pred, actual),
+            "Total predicted": float(pred.sum()),
+        }
+
+    table = pd.DataFrame(
+        {"BG/NBD + Gamma-Gamma": scores(model), "Naive (historical spend rate)": scores(naive)}
+    )
+    return {
+        "table": table,
+        "actual_total": float(actual.sum()),
+        "predicted_purchases": float(purchases.sum()),
+        "actual_purchases": float(ch["frequency_holdout"].sum()),
+        "cutoff": cutoff,
+        "holdout_days": holdout_days,
+        "n_customers": len(ch),
+        "penalizer": pen,
+    }

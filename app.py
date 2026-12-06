@@ -58,6 +58,11 @@ def cached_clv(df):
     return an.predict_clv(df)
 
 
+@st.cache_data(show_spinner="Backtesting CLV model...")
+def cached_clv_validation(df):
+    return an.validate_clv(df)
+
+
 @st.cache_data(show_spinner="Mining association rules...")
 def cached_rules(df):
     return an.compute_association_rules(df)
@@ -335,6 +340,39 @@ with tabs[3]:
         )
         fig_clv.update_layout(xaxis_title="Predicted CLV ($)", yaxis_title="Customer ID")
         st.plotly_chart(fig_clv, use_container_width=True)
+
+        st.subheader("How accurate is it? (holdout backtest)")
+        val = cached_clv_validation(filtered_df)
+        if val is None:
+            st.info("Not enough history in the selected range to backtest the CLV model.")
+        else:
+            st.caption(
+                f"Models were refit on data up to {val['cutoff']:%Y-%m-%d}, then each of "
+                f"{val['n_customers']:,} customers' spend over the next {val['holdout_days']} days was "
+                f"predicted and compared with what they actually spent "
+                f"(${val['actual_total']:,.0f} in total). Penalizer: {val['penalizer']}."
+            )
+            tbl = val["table"].T
+            st.dataframe(
+                tbl.style.format(
+                    {
+                        "MAE per customer": "${:,.0f}",
+                        "Rank correlation (Spearman)": "{:.3f}",
+                        "Top-20% revenue capture": "{:.1%}",
+                        "Total predicted": "${:,.0f}",
+                    }
+                )
+            )
+            m, n = val["table"]["BG/NBD + Gamma-Gamma"], val["table"]["Naive (historical spend rate)"]
+            bias = m["Total predicted"] / val["actual_total"] - 1
+            st.markdown(
+                f"- Per-customer error is **{1 - m['MAE per customer'] / n['MAE per customer']:.0%} lower** "
+                f"than the naive baseline.\n"
+                f"- Ranking quality is similar (top-20% capture {m['Top-20% revenue capture']:.1%} vs "
+                f"{n['Top-20% revenue capture']:.1%}).\n"
+                f"- Total spend is **{bias:+.0%}** vs actual. BG/NBD assumes no seasonality, so a holdout "
+                f"that includes a seasonal peak is under-predicted."
+            )
 
         st.subheader("Full Customer CLV Data")
         st.dataframe(clv_df.reset_index())

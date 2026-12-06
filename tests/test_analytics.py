@@ -120,3 +120,29 @@ def test_weekly_sales_drops_partial_edges():
     df = pd.DataFrame({"InvoiceDate": dates, "TotalPrice": 1.0})
     s = an.weekly_sales(df)
     assert (s == 7).all()
+
+
+def test_daily_purchases_sums_line_items_per_day():
+    df = pd.DataFrame(
+        {
+            "CustomerID": [1, 1, 1],
+            "InvoiceDate": pd.to_datetime(["2021-01-01 09:00", "2021-01-01 15:00", "2021-01-02 10:00"]),
+            "TotalPrice": [10.0, 5.0, 3.0],
+        }
+    )
+    out = an.daily_purchases(df)
+    assert out["TotalPrice"].tolist() == [15.0, 3.0]
+
+
+def test_validate_clv_reports_model_and_baseline():
+    res = an.validate_clv(_synthetic(n_customers=400))
+    assert res is not None
+    assert list(res["table"].columns) == ["BG/NBD + Gamma-Gamma", "Naive (historical spend rate)"]
+    assert res["actual_total"] > 0
+    assert res["penalizer"] in an.CLV_PENALIZERS
+
+
+def test_predict_clv_only_scores_repeat_customers():
+    clv = an.predict_clv(_synthetic(n_customers=400))
+    assert clv is not None
+    assert (clv["frequency"] > 0).all() and (clv["predicted_clv"] >= 0).all()
