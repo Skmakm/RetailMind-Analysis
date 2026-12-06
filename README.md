@@ -40,7 +40,7 @@ The dashboard is organized into several analytical tabs, each providing a unique
 
 - **🔮 Predictive CLV (Customer Lifetime Value)**  
   Forecast the future with **BG/NBD and Gamma-Gamma models**.  
-  Predict 12-month CLV for each customer to identify and nurture high-value clients.
+  Predict 12-month CLV for each repeat customer. A 90-day calibration/holdout backtest compares the model with a naive spend-rate baseline. On the sample data, per-customer error is **25% lower** (MAE $558 vs $743), but ranking quality is about the same (top-20% revenue capture 66.3% vs 66.1%). The model **under-predicts total spend by 37%** because the holdout includes the pre-Christmas peak and BG/NBD has no seasonality.
 
 - **🛒 Product Affinity Analysis**  
   Uncover hidden buying patterns with **Market Basket Analysis**.  

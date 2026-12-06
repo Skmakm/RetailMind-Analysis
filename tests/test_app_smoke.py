@@ -60,6 +60,7 @@ def test_app_renders_all_tabs(sample_csv):
     for expected in ["Key Performance Indicators", "12-Week Sales Forecast", "Customer Churn Prediction"]:
         assert expected in headers
     assert any(m.label == "ROC-AUC (test)" for m in at.metric)
+    assert "How accurate is it? (holdout backtest)" in [s.value for s in at.subheader]
 
 
 def test_app_shows_welcome_without_upload():
