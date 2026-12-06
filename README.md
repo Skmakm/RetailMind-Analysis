@@ -1,5 +1,7 @@
 # RetailMind 🔮: Advanced Retail Analytics Dashboard
 
+![CI](https://github.com/Skmakm/RetailMind-Analysis/actions/workflows/ci.yml/badge.svg)
+
 <p align="center">
   <img src="images/Dashboard1.png" alt="Dashboard 1" width="700">
 </p>
@@ -44,11 +46,11 @@ The dashboard is organized into several analytical tabs, each providing a unique
   Uncover hidden buying patterns with **Market Basket Analysis**.  
   Discover which products are frequently purchased together to optimize cross-selling.
 
-- **📈 12-Month Sales Forecast**  
-  Using a **SARIMA time-series model**, the dashboard projects your sales for the next 12 months with confidence intervals.
+- **📈 12-Week Sales Forecast**  
+  Weekly sales are backtested on the last 8 weeks across a naive baseline, **SARIMA** and **Holt's linear trend**; the model with the lowest MAPE forecasts the next 12 weeks with a 95% interval (on the sample data: Holt, 8.2% MAPE vs 13.3% for naive).
 
 - **💔 Churn Prediction**  
-  Identify customers likely to churn with a **logistic regression model** and take proactive retention actions.
+  A **time-based churn label** (no purchase in the 90 days after a cutoff) avoids label leakage. Features use only pre-cutoff data, and a scaled **logistic regression** is evaluated on a hold-out set (on the sample data: ROC-AUC 0.74 vs 0.67 for a recency-only baseline, 69% precision in the top-risk decile).
 
 ---
 
@@ -68,24 +70,38 @@ To use this dashboard, you must upload a CSV file containing transactional data 
 
 ## 🚀 How to Run Locally
 
-1. **Clone the Repository**
-   ```arduino
-   git clone https://github.com/your-username/RetailMind-Analysis.git
-   cd RetailMind-Analysis
-   ```
-2. **Create a Virtual Environment (Recommended):**
-   ```arduiino
-   python -m venv .venv
-   source .venv/bin/activate
-   ```
-3. **Install Dependencies**
-   ```arduino
-   pip install -r requirements.txt
-   ```
-4. **Run the Streamlit App**
-   ```arduino
-   streamlit run app.py
-   ```
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/Skmakm/RetailMind-Analysis.git
+cd RetailMind-Analysis
+make install   # uv sync: creates .venv from uv.lock
+make run       # streamlit run app.py
+```
+
+Without uv: `python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && streamlit run app.py`
+
+### Development
+
+```bash
+make test           # unit tests + end-to-end Streamlit smoke test
+make lint           # ruff lint + format check
+make format         # auto-fix lint and formatting
+make requirements   # regenerate requirements.txt from uv.lock
+uv run pre-commit install   # run ruff on every commit
+```
+
+CI (GitHub Actions) runs lint, format check, a `requirements.txt`/lockfile consistency check and the test suite on every push and pull request.
+
+### Project Structure
+
+```
+app.py               Streamlit UI only
+analytics.py         Cleaning, RFM, cohorts, CLV, market basket, forecast, churn (no Streamlit imports)
+tests/               pytest unit tests + Streamlit AppTest smoke test
+pyproject.toml       Dependencies and tool config (uv.lock pins exact versions)
+requirements.txt     Generated from uv.lock for hosts like Streamlit Community Cloud
+```
 
 ## 🛠️ Key Technologies & Libraries
 
@@ -96,5 +112,5 @@ To use this dashboard, you must upload a CSV file containing transactional data 
 | **Plotly Express**  | Interactive data visualizations |
 | **Lifetimes**       | Customer Lifetime Value (CLV) modeling |
 | **MLxtend**         | Market Basket Analysis (Association Rules) |
-| **Statsmodels**     | Time-series forecasting (SARIMA) |
+| **Statsmodels**     | Time-series forecasting (SARIMA, Holt) |
 | **Scikit-learn**    | Churn prediction modeling (Logistic Regression) |

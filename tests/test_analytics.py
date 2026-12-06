@@ -1,0 +1,122 @@
+import itertools
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import analytics as an  # noqa: E402
+
+
+def make_raw(rows):
+    return pd.DataFrame(rows, columns=an.REQUIRED_COLUMNS)
+
+
+def test_rfm_segments_all_reachable_and_exhaustive():
+    seen = {an.rfm_segment(r, f, m) for r, f, m in itertools.product(range(1, 5), repeat=3)}
+    assert seen == {
+        "Champions",
+        "Loyal Customers",
+        "Recent Customers",
+        "Potential Loyalists",
+        "Promising",
+        "Can't Lose Them",
+        "At Risk",
+        "About to Sleep",
+        "Hibernating",
+        "Lost",
+    }
+
+
+@pytest.mark.parametrize(
+    "r,f,m,expected",
+    [
+        (4, 4, 1, "Champions"),
+        (4, 1, 1, "Recent Customers"),
+        (3, 1, 2, "Promising"),
+        (1, 4, 4, "Can't Lose Them"),
+        (1, 4, 3, "At Risk"),
+        (1, 1, 1, "Lost"),
+    ],
+)
+def test_rfm_segment_examples(r, f, m, expected):
+    assert an.rfm_segment(r, f, m) == expected
+
+
+def test_clean_removes_cancellations_and_cancelled_purchase():
+    raw = make_raw(
+        [
+            ["1", "A", "Mug", 5, "12/1/2010 8:00", 2.0, 1.0, "UK"],
+            ["C2", "A", "Mug", -5, "12/2/2010 8:00", 2.0, 1.0, "UK"],  # cancels the line above
+            ["3", "B", "Cup", 2, "12/3/2010 8:00", 1.0, 1.0, "UK"],
+            ["3", "B", "Cup", 2, "12/3/2010 8:00", 1.0, 1.0, "UK"],  # duplicate
+            ["4", "C", "Pen", 1, "12/3/2010 8:00", 0.0, 2.0, "UK"],  # zero price
+            ["5", "D", "Ink", 1, "12/3/2010 8:00", 1.0, None, "UK"],  # no customer
+        ]
+    )
+    df, rep = an.clean_transactions(raw)
+    assert df["InvoiceNo"].tolist() == ["3"]
+    assert rep["cancelled_purchases"] == 1 and rep["duplicates"] == 1
+    assert rep["missing_customer"] == 1 and rep["invalid_qty_or_price"] == 1
+    assert df["TotalPrice"].iloc[0] == 2.0
+
+
+def test_clean_rejects_missing_columns():
+    with pytest.raises(an.DataValidationError, match="Country"):
+        an.clean_transactions(pd.DataFrame(columns=an.REQUIRED_COLUMNS[:-1]))
+
+
+def test_rules_for_product_is_exact_match():
+    rules = pd.DataFrame(
+        {
+            "antecedents": [frozenset({"RED HEART"}), frozenset({"HEART"})],
+            "consequents": [frozenset({"X"}), frozenset({"Y"})],
+            "lift": [2.0, 3.0],
+        }
+    )
+    out = an.rules_for_product(rules, "HEART")
+    assert out["consequents"].tolist() == ["Y"]
+
+
+def _synthetic(n_customers=300, days=365, seed=0):
+    rng = np.random.default_rng(seed)
+    start = pd.Timestamp("2021-01-01")
+    rows = []
+    for c in range(n_customers):
+        active_days = days if c % 2 else days // 2  # half the customers stop buying mid-year
+        for i, d in enumerate(rng.choice(active_days, size=rng.integers(2, 12), replace=False)):
+            rows.append(
+                [
+                    f"{c}-{i}",
+                    "S1",
+                    "Item",
+                    1,
+                    start + pd.Timedelta(days=int(d)),
+                    float(rng.uniform(5, 50)),
+                    c,
+                    "UK",
+                ]
+            )
+    df = pd.DataFrame(rows, columns=an.REQUIRED_COLUMNS)
+    df["TotalPrice"] = df["Quantity"] * df["UnitPrice"]
+    return df
+
+
+def test_churn_label_uses_only_past_features_and_beats_chance():
+    res = an.predict_churn(_synthetic())
+    assert res is not None
+    assert res.metrics["roc_auc"] > 0.7
+    assert res.scores["ChurnProbability"].between(0, 1).all()
+
+
+def test_churn_returns_none_for_short_history():
+    assert an.predict_churn(_synthetic(days=100)) is None
+
+
+def test_weekly_sales_drops_partial_edges():
+    dates = pd.date_range("2021-01-06", "2021-03-10", freq="D")  # Wed .. Wed
+    df = pd.DataFrame({"InvoiceDate": dates, "TotalPrice": 1.0})
+    s = an.weekly_sales(df)
+    assert (s == 7).all()

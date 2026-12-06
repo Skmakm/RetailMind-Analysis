@@ -16,3 +16,6 @@ __pycache__/
 # Ignore environment files
 .env
 
+
+# Test cache
+.pytest_cache/

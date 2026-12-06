@@ -1,0 +1,68 @@
+"""End-to-end smoke test: render every tab of the Streamlit app on a small synthetic dataset."""
+
+import numpy as np
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import analytics as an
+
+
+@pytest.fixture
+def sample_csv(tmp_path):
+    rng = np.random.default_rng(1)
+    start = pd.Timestamp("2021-01-04")
+    products = [f"PRODUCT {i}" for i in range(15)]
+    rows = []
+    for inv in range(3000):
+        cust = int(rng.integers(1000, 1300))
+        date = start + pd.Timedelta(days=int(rng.integers(0, 365)), hours=int(rng.integers(8, 18)))
+        for p in rng.choice(products, size=int(rng.integers(1, 5)), replace=False):
+            rows.append(
+                [
+                    str(inv),
+                    p[-2:].strip(),
+                    p,
+                    int(rng.integers(1, 10)),
+                    date.strftime("%m/%d/%Y %H:%M"),
+                    round(float(rng.uniform(1, 20)), 2),
+                    cust,
+                    rng.choice(["United Kingdom", "France"]),
+                ]
+            )
+    path = tmp_path / "sample.csv"
+    pd.DataFrame(rows, columns=an.REQUIRED_COLUMNS).to_csv(path, index=False)
+    return str(path)
+
+
+def _run_app(csv_path):
+    import os
+    import runpy
+    import sys
+
+    import streamlit as st
+
+    sys.path.insert(0, os.getcwd())
+    original = type(st.sidebar).file_uploader
+    st.sidebar.file_uploader = lambda *a, **k: open(csv_path, "rb")  # noqa: SIM115
+    try:
+        runpy.run_path("app.py", run_name="__main__")
+    finally:
+        st.sidebar.file_uploader = original.__get__(st.sidebar)
+
+
+def test_app_renders_all_tabs(sample_csv):
+    at = AppTest.from_function(_run_app, args=(sample_csv,), default_timeout=120).run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.error, [e.value for e in at.error]
+    assert len(at.tabs) == 7
+    headers = [h.value for h in at.header]
+    for expected in ["Key Performance Indicators", "12-Week Sales Forecast", "Customer Churn Prediction"]:
+        assert expected in headers
+    assert any(m.label == "ROC-AUC (test)" for m in at.metric)
+
+
+def test_app_shows_welcome_without_upload():
+    at = AppTest.from_file("app.py", default_timeout=30).run()
+    assert not at.exception
+    assert any("upload" in i.value.lower() for i in at.info)
