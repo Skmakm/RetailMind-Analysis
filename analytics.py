@@ -1,4 +1,5 @@
 """Pure analytics logic for RetailMind (no Streamlit imports, so it is unit-testable)."""
+
 from __future__ import annotations
 
 import logging
@@ -11,8 +12,14 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = [
-    "InvoiceNo", "StockCode", "Description", "Quantity",
-    "InvoiceDate", "UnitPrice", "CustomerID", "Country",
+    "InvoiceNo",
+    "StockCode",
+    "Description",
+    "Quantity",
+    "InvoiceDate",
+    "UnitPrice",
+    "CustomerID",
+    "Country",
 ]
 
 
@@ -50,9 +57,11 @@ def clean_transactions(raw: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
     is_cancel = df["InvoiceNo"].str.startswith("C")
     cancels = df[is_cancel]
-    cancel_keys = set(zip(cancels["CustomerID"], cancels["StockCode"], -cancels["Quantity"]))
+    cancel_keys = set(zip(cancels["CustomerID"], cancels["StockCode"], -cancels["Quantity"], strict=True))
     df = df[~is_cancel]
-    keys = pd.Series(list(zip(df["CustomerID"], df["StockCode"], df["Quantity"])), index=df.index)
+    keys = pd.Series(
+        list(zip(df["CustomerID"], df["StockCode"], df["Quantity"], strict=True)), index=df.index
+    )
     cancelled_purchase = keys.isin(cancel_keys)
     df = df[~cancelled_purchase]
     report["cancellations"] = int(is_cancel.sum())
@@ -125,7 +134,7 @@ def compute_rfm(df: pd.DataFrame) -> pd.DataFrame:
     rfm["M_Score"] = pd.qcut(rfm["Monetary"].rank(method="first"), 4, labels=[1, 2, 3, 4]).astype(int)
     rfm["RFM_Score"] = rfm["R_Score"].astype(str) + rfm["F_Score"].astype(str) + rfm["M_Score"].astype(str)
     rfm["Segment"] = [
-        rfm_segment(r, f, m) for r, f, m in zip(rfm["R_Score"], rfm["F_Score"], rfm["M_Score"])
+        rfm_segment(r, f, m) for r, f, m in zip(rfm["R_Score"], rfm["F_Score"], rfm["M_Score"], strict=True)
     ]
     return rfm
 
@@ -187,8 +196,8 @@ def rules_for_product(rules: pd.DataFrame, product: str) -> pd.DataFrame:
 @dataclass
 class ForecastResult:
     history: pd.Series
-    forecast: pd.DataFrame        # columns: mean, lower, upper
-    backtest: pd.DataFrame        # MAPE per candidate model
+    forecast: pd.DataFrame  # columns: mean, lower, upper
+    backtest: pd.DataFrame  # MAPE per candidate model
     best_model: str
 
 
@@ -209,8 +218,9 @@ def _mape(actual, pred) -> float:
     return float(np.mean(np.abs((actual[nz] - pred[nz]) / actual[nz])) * 100)
 
 
-def forecast_sales(df: pd.DataFrame, horizon: int = 12, holdout: int = 8,
-                   min_weeks: int = 26) -> ForecastResult | None:
+def forecast_sales(
+    df: pd.DataFrame, horizon: int = 12, holdout: int = 8, min_weeks: int = 26
+) -> ForecastResult | None:
     """Backtest naive / SARIMA / Holt on the last `holdout` weeks, pick the best by MAPE,
     refit it on the full history and forecast `horizon` weeks ahead."""
     import statsmodels.api as sm
@@ -228,11 +238,11 @@ def forecast_sales(df: pd.DataFrame, horizon: int = 12, holdout: int = 8,
         if name == "SARIMA(2,1,1)":
             res = sm.tsa.SARIMAX(train, order=(2, 1, 1)).fit(disp=False)
             fc = res.get_forecast(steps)
-            return fc.predicted_mean.values, fc.se_mean.values
+            return fc.predicted_mean.to_numpy(), fc.se_mean.to_numpy()
         if name == "Holt (additive trend)":
             res = ExponentialSmoothing(train, trend="add").fit()
             resid_sd = np.std(res.resid)
-            return res.forecast(steps).values, resid_sd * np.sqrt(np.arange(1, steps + 1))
+            return res.forecast(steps).to_numpy(), resid_sd * np.sqrt(np.arange(1, steps + 1))
         raise ValueError(name)
 
     candidates = ["Naive (last value)", "SARIMA(2,1,1)", "Holt (additive trend)"]
@@ -254,30 +264,45 @@ def forecast_sales(df: pd.DataFrame, horizon: int = 12, holdout: int = 8,
     idx = pd.date_range(s.index[-1] + pd.Timedelta(weeks=1), periods=horizon, freq="W-SUN")
     fc = pd.DataFrame({"mean": mean, "lower": mean - 1.96 * sd, "upper": mean + 1.96 * sd}, index=idx)
     fc["lower"] = fc["lower"].clip(lower=0)
-    backtest = (pd.DataFrame({"Model": list(scores), "Backtest MAPE (%)": list(scores.values())})
-                .sort_values("Backtest MAPE (%)").reset_index(drop=True))
+    backtest = (
+        pd.DataFrame({"Model": list(scores), "Backtest MAPE (%)": list(scores.values())})
+        .sort_values("Backtest MAPE (%)")
+        .reset_index(drop=True)
+    )
     return ForecastResult(history=s, forecast=fc, backtest=backtest, best_model=best)
 
 
 # --------------------------------------------------------------------------- #
 # Churn
 # --------------------------------------------------------------------------- #
-CHURN_FEATURES = ["Recency", "Frequency", "Monetary", "Tenure",
-                  "AvgOrderValue", "AvgDaysBetween", "UniqueProducts"]
+CHURN_FEATURES = [
+    "Recency",
+    "Frequency",
+    "Monetary",
+    "Tenure",
+    "AvgOrderValue",
+    "AvgDaysBetween",
+    "UniqueProducts",
+]
 
 
 def customer_features(df: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
     d = df[df["InvoiceDate"] <= as_of]
-    inv = (d.groupby(["CustomerID", "InvoiceNo"])
-             .agg(dt=("InvoiceDate", "min"), value=("TotalPrice", "sum")).reset_index())
+    inv = (
+        d.groupby(["CustomerID", "InvoiceNo"])
+        .agg(dt=("InvoiceDate", "min"), value=("TotalPrice", "sum"))
+        .reset_index()
+    )
     g = inv.groupby("CustomerID")
-    f = pd.DataFrame({
-        "Recency": (as_of - g["dt"].max()).dt.days,
-        "Frequency": g.size(),
-        "Monetary": g["value"].sum(),
-        "Tenure": (as_of - g["dt"].min()).dt.days,
-        "AvgOrderValue": g["value"].mean(),
-    })
+    f = pd.DataFrame(
+        {
+            "Recency": (as_of - g["dt"].max()).dt.days,
+            "Frequency": g.size(),
+            "Monetary": g["value"].sum(),
+            "Tenure": (as_of - g["dt"].min()).dt.days,
+            "AvgOrderValue": g["value"].mean(),
+        }
+    )
     f["AvgDaysBetween"] = np.where(
         f["Frequency"] > 1, (f["Tenure"] - f["Recency"]) / (f["Frequency"] - 1).clip(lower=1), f["Tenure"]
     )
@@ -287,14 +312,15 @@ def customer_features(df: pd.DataFrame, as_of: pd.Timestamp) -> pd.DataFrame:
 
 @dataclass
 class ChurnResult:
-    scores: pd.DataFrame          # current customers with ChurnProbability
-    metrics: dict                 # test-set evaluation
+    scores: pd.DataFrame  # current customers with ChurnProbability
+    metrics: dict  # test-set evaluation
     churn_window_days: int
     cutoff: pd.Timestamp
 
 
-def predict_churn(df: pd.DataFrame, window_days: int = 90, min_customers: int = 100,
-                  seed: int = 42) -> ChurnResult | None:
+def predict_churn(
+    df: pd.DataFrame, window_days: int = 90, min_customers: int = 100, seed: int = 42
+) -> ChurnResult | None:
     """Time-based churn model (no label leakage).
 
     Label: a customer active before `cutoff = last_date - window_days` is churned (1)
@@ -321,9 +347,10 @@ def predict_churn(df: pd.DataFrame, window_days: int = 90, min_customers: int = 
         return None
 
     X_tr, X_te, y_tr, y_te = train_test_split(
-        X[CHURN_FEATURES], y, test_size=0.25, stratify=y, random_state=seed)
+        X[CHURN_FEATURES], y, test_size=0.25, stratify=y, random_state=seed
+    )
     model = make_pipeline(
-        FunctionTransformer(np.log1p),   # all features are non-negative & heavily skewed
+        FunctionTransformer(np.log1p),  # all features are non-negative & heavily skewed
         StandardScaler(),
         LogisticRegression(max_iter=1000),
     ).fit(X_tr, y_tr)
@@ -344,7 +371,9 @@ def predict_churn(df: pd.DataFrame, window_days: int = 90, min_customers: int = 
     current["ChurnProbability"] = model.predict_proba(current[CHURN_FEATURES])[:, 1]
     return ChurnResult(
         scores=current.sort_values("ChurnProbability", ascending=False),
-        metrics=metrics, churn_window_days=window_days, cutoff=cutoff,
+        metrics=metrics,
+        churn_window_days=window_days,
+        cutoff=cutoff,
     )
 
 
@@ -356,8 +385,8 @@ def predict_clv(df: pd.DataFrame, months: int = 12) -> pd.DataFrame | None:
     from lifetimes.utils import ConvergenceError, summary_data_from_transaction_data
 
     summary = summary_data_from_transaction_data(
-        df, customer_id_col="CustomerID", datetime_col="InvoiceDate",
-        monetary_value_col="TotalPrice")
+        df, customer_id_col="CustomerID", datetime_col="InvoiceDate", monetary_value_col="TotalPrice"
+    )
     # Gamma-Gamma is only defined for repeat customers with positive spend
     repeat = summary[(summary["frequency"] > 0) & (summary["monetary_value"] > 0)]
     if len(repeat) < 20:
@@ -370,6 +399,12 @@ def predict_clv(df: pd.DataFrame, months: int = 12) -> pd.DataFrame | None:
         return None
     repeat = repeat.copy()
     repeat["predicted_clv"] = ggf.customer_lifetime_value(
-        bgf, repeat["frequency"], repeat["recency"], repeat["T"], repeat["monetary_value"],
-        time=months, discount_rate=0.01)
+        bgf,
+        repeat["frequency"],
+        repeat["recency"],
+        repeat["T"],
+        repeat["monetary_value"],
+        time=months,
+        discount_rate=0.01,
+    )
     return repeat.sort_values("predicted_clv", ascending=False)

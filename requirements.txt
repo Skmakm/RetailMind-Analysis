@@ -1,8 +1,167 @@
-streamlit==1.49.1
-pandas==2.3.2
-numpy==2.3.2
-plotly==6.3.0
-Lifetimes==0.11.3
+altair==5.5.0
+    # via streamlit
+attrs==26.1.0
+    # via
+    #   jsonschema
+    #   referencing
+autograd==1.9.1
+    # via lifetimes
+blinker==1.9.0
+    # via streamlit
+cachetools==6.2.6
+    # via streamlit
+certifi==2026.11.20
+    # via requests
+charset-normalizer==3.5.3
+    # via requests
+click==8.5.1
+    # via streamlit
+cloudpickle==3.1.3
+    # via joblib
+contourpy==1.3.3 ; python_full_version < '3.12'
+    # via matplotlib
+contourpy==1.4.0 ; python_full_version >= '3.12'
+    # via matplotlib
+cycler==0.12.1
+    # via matplotlib
+dill==0.4.1
+    # via lifetimes
+fonttools==4.69.1
+    # via matplotlib
+gitdb==4.0.12
+    # via gitpython
+gitpython==3.2.1
+    # via streamlit
+idna==3.21
+    # via requests
+jinja2==3.1.6
+    # via
+    #   altair
+    #   pydeck
+joblib==1.6.0
+    # via
+    #   mlxtend
+    #   scikit-learn
+jsonschema==4.26.0
+    # via altair
+jsonschema-specifications==2025.9.1
+    # via jsonschema
+kiwisolver==1.5.1
+    # via matplotlib
+lifetimes==0.11.3
+    # via retailmind
+markupsafe==3.0.4
+    # via jinja2
+matplotlib==3.11.2
+    # via mlxtend
 mlxtend==0.23.4
-statsmodels==0.14.5
+    # via retailmind
+narwhals==2.30.0
+    # via
+    #   altair
+    #   plotly
+numpy==2.3.2
+    # via
+    #   autograd
+    #   contourpy
+    #   lifetimes
+    #   matplotlib
+    #   mlxtend
+    #   pandas
+    #   patsy
+    #   pydeck
+    #   retailmind
+    #   scikit-learn
+    #   scipy
+    #   statsmodels
+    #   streamlit
+packaging==25.0
+    # via
+    #   altair
+    #   matplotlib
+    #   patsy
+    #   plotly
+    #   statsmodels
+    #   streamlit
+pandas==2.3.2
+    # via
+    #   lifetimes
+    #   mlxtend
+    #   retailmind
+    #   statsmodels
+    #   streamlit
+patsy==1.0.3
+    # via statsmodels
+pillow==11.3.0
+    # via
+    #   matplotlib
+    #   streamlit
+plotly==6.3.0
+    # via retailmind
+protobuf==6.33.6
+    # via streamlit
+pyarrow==26.0.1
+    # via streamlit
+pydeck==0.9.3
+    # via streamlit
+pyparsing==3.3.3
+    # via matplotlib
+python-dateutil==4.0.0
+    # via
+    #   matplotlib
+    #   pandas
+pytz==2026.6
+    # via pandas
+referencing==0.37.0
+    # via
+    #   jsonschema
+    #   jsonschema-specifications
+requests==2.34.2
+    # via streamlit
+rpds-py==2026.9.1
+    # via
+    #   jsonschema
+    #   referencing
 scikit-learn==1.7.2
+    # via
+    #   mlxtend
+    #   retailmind
+scipy==1.17.1 ; python_full_version < '3.12'
+    # via
+    #   lifetimes
+    #   mlxtend
+    #   scikit-learn
+    #   statsmodels
+scipy==1.18.1 ; python_full_version >= '3.12'
+    # via
+    #   lifetimes
+    #   mlxtend
+    #   scikit-learn
+    #   statsmodels
+smmap==5.0.3
+    # via gitdb
+statsmodels==0.14.5
+    # via retailmind
+streamlit==1.49.1
+    # via retailmind
+tenacity==9.2.1
+    # via streamlit
+threadpoolctl==3.8.0
+    # via scikit-learn
+toml==0.10.2
+    # via streamlit
+tornado==6.6.2
+    # via streamlit
+typing-extensions==4.16.0
+    # via
+    #   altair
+    #   referencing
+    #   streamlit
+tzdata==2026.6
+    # via
+    #   pandas
+    #   python-dateutil
+urllib3==2.8.0
+    # via requests
+watchdog==6.0.0 ; sys_platform != 'darwin'
+    # via streamlit

@@ -1,5 +1,7 @@
 # RetailMind 🔮: Advanced Retail Analytics Dashboard
 
+![CI](https://github.com/Skmakm/RetailMind-Analysis/actions/workflows/ci.yml/badge.svg)
+
 <p align="center">
   <img src="images/Dashboard1.png" alt="Dashboard 1" width="700">
 </p>
@@ -68,29 +70,38 @@ To use this dashboard, you must upload a CSV file containing transactional data 
 
 ## 🚀 How to Run Locally
 
-1. **Clone the Repository**
-   ```arduino
-   git clone https://github.com/your-username/RetailMind-Analysis.git
-   cd RetailMind-Analysis
-   ```
-2. **Create a Virtual Environment (Recommended):**
-   ```arduiino
-   python -m venv .venv
-   source .venv/bin/activate
-   ```
-3. **Install Dependencies**
-   ```arduino
-   pip install -r requirements.txt
-   ```
-4. **Run the Tests**
-   ```bash
-   pip install pytest
-   pytest -q
-   ```
-5. **Run the Streamlit App**
-   ```arduino
-   streamlit run app.py
-   ```
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/Skmakm/RetailMind-Analysis.git
+cd RetailMind-Analysis
+make install   # uv sync: creates .venv from uv.lock
+make run       # streamlit run app.py
+```
+
+Without uv: `python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && streamlit run app.py`
+
+### Development
+
+```bash
+make test           # unit tests + end-to-end Streamlit smoke test
+make lint           # ruff lint + format check
+make format         # auto-fix lint and formatting
+make requirements   # regenerate requirements.txt from uv.lock
+uv run pre-commit install   # run ruff on every commit
+```
+
+CI (GitHub Actions) runs lint, format check, a `requirements.txt`/lockfile consistency check and the test suite on every push and pull request.
+
+### Project Structure
+
+```
+app.py               Streamlit UI only
+analytics.py         Cleaning, RFM, cohorts, CLV, market basket, forecast, churn (no Streamlit imports)
+tests/               pytest unit tests + Streamlit AppTest smoke test
+pyproject.toml       Dependencies and tool config (uv.lock pins exact versions)
+requirements.txt     Generated from uv.lock for hosts like Streamlit Community Cloud
+```
 
 ## 🛠️ Key Technologies & Libraries
 

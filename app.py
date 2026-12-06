@@ -12,7 +12,8 @@ logger = logging.getLogger("retailmind")
 
 st.set_page_config(page_title="RetailMind Analysis", page_icon="🔮", layout="wide")
 
-st.markdown("""
+st.markdown(
+    """
 <style>
     .kpi-card {
         background-color: #1a1a1a;
@@ -25,7 +26,9 @@ st.markdown("""
     .kpi-card p { margin: 0; font-size: 2.5rem; font-weight: bold; }
     .stTabs [role="tablist"] { justify-content: center; }
 </style>
-""", unsafe_allow_html=True)
+""",
+    unsafe_allow_html=True,
+)
 
 
 # ---------------------------------------------------------------- cached wrappers
@@ -36,8 +39,7 @@ def convert_df_to_csv(df):
 
 @st.cache_data
 def load_and_clean_data(uploaded_file):
-    raw = pd.read_csv(uploaded_file, encoding="ISO-8859-1",
-                      dtype={"InvoiceNo": str, "StockCode": str})
+    raw = pd.read_csv(uploaded_file, encoding="ISO-8859-1", dtype={"InvoiceNo": str, "StockCode": str})
     return an.clean_transactions(raw)
 
 
@@ -114,16 +116,18 @@ if df.empty:
     st.stop()
 
 with st.sidebar.expander("Data cleaning report"):
-    st.write({
-        "Raw rows": clean_report["raw_rows"],
-        "Missing CustomerID": clean_report["missing_customer"],
-        "Cancellation rows": clean_report["cancellations"],
-        "Purchases later cancelled": clean_report["cancelled_purchases"],
-        "Non-positive qty/price": clean_report["invalid_qty_or_price"],
-        "Duplicate rows": clean_report["duplicates"],
-        "Unparseable dates": clean_report["bad_dates"],
-        "Clean rows": clean_report["clean_rows"],
-    })
+    st.write(
+        {
+            "Raw rows": clean_report["raw_rows"],
+            "Missing CustomerID": clean_report["missing_customer"],
+            "Cancellation rows": clean_report["cancellations"],
+            "Purchases later cancelled": clean_report["cancelled_purchases"],
+            "Non-positive qty/price": clean_report["invalid_qty_or_price"],
+            "Duplicate rows": clean_report["duplicates"],
+            "Unparseable dates": clean_report["bad_dates"],
+            "Clean rows": clean_report["clean_rows"],
+        }
+    )
 
 # ---------------------------------------------------------------- filters
 st.sidebar.header("Filters")
@@ -132,9 +136,10 @@ selected_country = st.sidebar.multiselect("Select Country", options=["All"] + co
 country_filter = countries if (not selected_country or "All" in selected_country) else selected_country
 
 min_date, max_date = df["InvoiceDate"].min().date(), df["InvoiceDate"].max().date()
-date_range = st.sidebar.date_input("Select Date Range", [min_date, max_date],
-                                   min_value=min_date, max_value=max_date)
-start_date, end_date = (date_range if len(date_range) == 2 else (date_range[0], date_range[0]))
+date_range = st.sidebar.date_input(
+    "Select Date Range", [min_date, max_date], min_value=min_date, max_value=max_date
+)
+start_date, end_date = date_range if len(date_range) == 2 else (date_range[0], date_range[0])
 
 filtered_df = df[
     df["Country"].isin(country_filter)
@@ -148,8 +153,17 @@ if filtered_df.empty:
 
 rfm_df = cached_rfm(filtered_df)
 
-tabs = st.tabs(["📊 Sales Overview", "🎯 RFM Segmentation", "🔄 Cohort Retention",
-                "🔮 Predictive (CLV)", "🛒 Product Affinity", "📈 Sales Forecast", "💔 Churn Prediction"])
+tabs = st.tabs(
+    [
+        "📊 Sales Overview",
+        "🎯 RFM Segmentation",
+        "🔄 Cohort Retention",
+        "🔮 Predictive (CLV)",
+        "🛒 Product Affinity",
+        "📈 Sales Forecast",
+        "💔 Churn Prediction",
+    ]
+)
 
 # ---------------------------------------------------------------- sales overview
 with tabs[0]:
@@ -162,28 +176,55 @@ with tabs[0]:
 
     st.subheader("Geospatial Sales Distribution")
     map_data = filtered_df.groupby("Country")["TotalPrice"].sum().reset_index()
-    fig_map = px.choropleth(map_data, locations="Country", locationmode="country names",
-                            color="TotalPrice", hover_name="Country",
-                            color_continuous_scale=px.colors.sequential.Plasma,
-                            title="Global Sales by Country")
+    fig_map = px.choropleth(
+        map_data,
+        locations="Country",
+        locationmode="country names",
+        color="TotalPrice",
+        hover_name="Country",
+        color_continuous_scale=px.colors.sequential.Plasma,
+        title="Global Sales by Country",
+    )
     st.plotly_chart(fig_map, use_container_width=True)
     st.divider()
 
     st.subheader("Sales Trends and Top Products/Countries")
-    monthly = (filtered_df.assign(InvoiceMonth=filtered_df["InvoiceDate"].dt.to_period("M").astype(str))
-               .groupby("InvoiceMonth")["TotalPrice"].sum().reset_index())
-    st.plotly_chart(px.line(monthly, x="InvoiceMonth", y="TotalPrice", title="Total Sales Over Time"),
-                    use_container_width=True)
+    monthly = (
+        filtered_df.assign(InvoiceMonth=filtered_df["InvoiceDate"].dt.to_period("M").astype(str))
+        .groupby("InvoiceMonth")["TotalPrice"]
+        .sum()
+        .reset_index()
+    )
+    st.plotly_chart(
+        px.line(monthly, x="InvoiceMonth", y="TotalPrice", title="Total Sales Over Time"),
+        use_container_width=True,
+    )
 
     c1, c2 = st.columns(2)
     with c1:
         top_products = filtered_df.groupby("Description")["Quantity"].sum().nlargest(10).reset_index()
-        st.plotly_chart(px.bar(top_products.sort_values("Quantity"), x="Quantity", y="Description",
-                               orientation="h", title="Top 10 Products"), use_container_width=True)
+        st.plotly_chart(
+            px.bar(
+                top_products.sort_values("Quantity"),
+                x="Quantity",
+                y="Description",
+                orientation="h",
+                title="Top 10 Products",
+            ),
+            use_container_width=True,
+        )
     with c2:
         country_sales = filtered_df.groupby("Country")["TotalPrice"].sum().nlargest(10).reset_index()
-        st.plotly_chart(px.bar(country_sales.sort_values("TotalPrice"), x="TotalPrice", y="Country",
-                               orientation="h", title="Top 10 Countries by Sales"), use_container_width=True)
+        st.plotly_chart(
+            px.bar(
+                country_sales.sort_values("TotalPrice"),
+                x="TotalPrice",
+                y="Country",
+                orientation="h",
+                title="Top 10 Countries by Sales",
+            ),
+            use_container_width=True,
+        )
 
 # ---------------------------------------------------------------- RFM
 with tabs[1]:
@@ -201,27 +242,51 @@ with tabs[1]:
 
     segment_options = ["All Segments"] + sorted(rfm_df["Segment"].unique())
     chosen_segment = st.selectbox("Select a Segment to Drill Down", segment_options)
-    rfm_display_df = rfm_df if chosen_segment == "All Segments" else rfm_df[rfm_df["Segment"] == chosen_segment]
+    if chosen_segment == "All Segments":
+        rfm_display_df = rfm_df
+    else:
+        rfm_display_df = rfm_df[rfm_df["Segment"] == chosen_segment]
 
     c1, c2 = st.columns((2, 3))
     with c1:
         seg = rfm_df.groupby("Segment").agg(Customers=("Monetary", "size"), Revenue=("Monetary", "sum"))
         seg["Revenue share (%)"] = (seg["Revenue"] / seg["Revenue"].sum() * 100).round(1)
         seg = seg.sort_values("Customers").reset_index()
-        st.plotly_chart(px.bar(seg, x="Customers", y="Segment", orientation="h",
-                               hover_data=["Revenue share (%)"], title="Customer Segment Distribution"),
-                        use_container_width=True)
+        st.plotly_chart(
+            px.bar(
+                seg,
+                x="Customers",
+                y="Segment",
+                orientation="h",
+                hover_data=["Revenue share (%)"],
+                title="Customer Segment Distribution",
+            ),
+            use_container_width=True,
+        )
     with c2:
-        st.plotly_chart(px.scatter(rfm_display_df, x="Recency", y="Frequency", color="Segment",
-                                   size="Monetary", size_max=40, hover_name=rfm_display_df.index,
-                                   log_y=True, title=f"Displaying: {chosen_segment}"),
-                        use_container_width=True)
+        st.plotly_chart(
+            px.scatter(
+                rfm_display_df,
+                x="Recency",
+                y="Frequency",
+                color="Segment",
+                size="Monetary",
+                size_max=40,
+                hover_name=rfm_display_df.index,
+                log_y=True,
+                title=f"Displaying: {chosen_segment}",
+            ),
+            use_container_width=True,
+        )
 
     st.subheader("Customer Data for Selected Segment")
     st.dataframe(rfm_display_df)
-    st.download_button("Download Data for Selected Segment",
-                       data=convert_df_to_csv(rfm_display_df.reset_index()),
-                       file_name=f"{chosen_segment}_customers.csv", mime="text/csv")
+    st.download_button(
+        "Download Data for Selected Segment",
+        data=convert_df_to_csv(rfm_display_df.reset_index()),
+        file_name=f"{chosen_segment}_customers.csv",
+        mime="text/csv",
+    )
 
 # ---------------------------------------------------------------- cohort
 with tabs[2]:
@@ -232,11 +297,19 @@ with tabs[2]:
             of that cohort that purchased again N months later.
         """)
     retention = cached_retention(filtered_df)
-    fig_cohort = go.Figure(data=go.Heatmap(z=retention.values,
-                                           x=[f"Month {i}" for i in retention.columns],
-                                           y=retention.index, colorscale="Viridis"))
-    fig_cohort.update_layout(title="Monthly Customer Retention Rate (%)",
-                             xaxis_title="Months After First Purchase", yaxis_title="Acquisition Month")
+    fig_cohort = go.Figure(
+        data=go.Heatmap(
+            z=retention.values,
+            x=[f"Month {i}" for i in retention.columns],
+            y=retention.index,
+            colorscale="Viridis",
+        )
+    )
+    fig_cohort.update_layout(
+        title="Monthly Customer Retention Rate (%)",
+        xaxis_title="Months After First Purchase",
+        yaxis_title="Acquisition Month",
+    )
     st.plotly_chart(fig_cohort, use_container_width=True)
 
 # ---------------------------------------------------------------- CLV
@@ -253,18 +326,29 @@ with tabs[3]:
         st.subheader("Top 10 Customers by Predicted CLV")
         top_clv = clv_df.head(10).reset_index()
         top_clv["CustomerID"] = top_clv["CustomerID"].astype(str)
-        fig_clv = px.bar(top_clv.sort_values("predicted_clv"), x="predicted_clv", y="CustomerID",
-                         orientation="h", title="Top 10 Customers by Predicted CLV (Next 12 Months)")
+        fig_clv = px.bar(
+            top_clv.sort_values("predicted_clv"),
+            x="predicted_clv",
+            y="CustomerID",
+            orientation="h",
+            title="Top 10 Customers by Predicted CLV (Next 12 Months)",
+        )
         fig_clv.update_layout(xaxis_title="Predicted CLV ($)", yaxis_title="Customer ID")
         st.plotly_chart(fig_clv, use_container_width=True)
 
         st.subheader("Full Customer CLV Data")
         st.dataframe(clv_df.reset_index())
-        st.download_button("Download CLV Data", data=convert_df_to_csv(clv_df.reset_index()),
-                           file_name="customer_clv.csv", mime="text/csv")
+        st.download_button(
+            "Download CLV Data",
+            data=convert_df_to_csv(clv_df.reset_index()),
+            file_name="customer_clv.csv",
+            mime="text/csv",
+        )
     else:
-        st.warning("The CLV model could not be fitted for these filters (too few repeat customers, "
-                   "or the model did not converge). Try a wider date range or more countries.")
+        st.warning(
+            "The CLV model could not be fitted for these filters (too few repeat customers, "
+            "or the model did not converge). Try a wider date range or more countries."
+        )
 
 # ---------------------------------------------------------------- market basket
 with tabs[4]:
@@ -286,13 +370,18 @@ with tabs[4]:
         st.warning("No significant product associations found for these filters. Try wider filters.")
     else:
         products_with_rules = sorted({p for s in rules["antecedents"] for p in s})
-        st.caption(f"{len(rules):,} rules found across {filtered_df['InvoiceNo'].nunique():,} invoices; "
-                   f"{len(products_with_rules)} products have at least one rule.")
+        st.caption(
+            f"{len(rules):,} rules found across {filtered_df['InvoiceNo'].nunique():,} invoices; "
+            f"{len(products_with_rules)} products have at least one rule."
+        )
         selected_product = st.selectbox("Select a Product", products_with_rules)
         product_rules = an.rules_for_product(rules, selected_product)
         st.subheader(f"Products frequently bought with '{selected_product}'")
-        st.dataframe(product_rules[["antecedents", "consequents", "support", "confidence", "lift"]]
-                     .head(10).reset_index(drop=True))
+        st.dataframe(
+            product_rules[["antecedents", "consequents", "support", "confidence", "lift"]]
+            .head(10)
+            .reset_index(drop=True)
+        )
 
 # ---------------------------------------------------------------- forecast
 with tabs[5]:
@@ -308,13 +397,36 @@ with tabs[5]:
     if fc is not None:
         fig = go.Figure()
         fig.add_trace(go.Scatter(x=fc.history.index, y=fc.history, mode="lines", name="Historical (weekly)"))
-        fig.add_trace(go.Scatter(x=fc.forecast.index, y=fc.forecast["upper"], mode="lines",
-                                 line=dict(width=0), showlegend=False, hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=fc.forecast.index, y=fc.forecast["lower"], mode="lines",
-                                 line=dict(width=0), fill="tonexty", fillcolor="rgba(99,110,250,0.2)",
-                                 name="95% interval"))
-        fig.add_trace(go.Scatter(x=fc.forecast.index, y=fc.forecast["mean"], mode="lines",
-                                 name=f"Forecast ({fc.best_model})", line=dict(dash="dash")))
+        fig.add_trace(
+            go.Scatter(
+                x=fc.forecast.index,
+                y=fc.forecast["upper"],
+                mode="lines",
+                line=dict(width=0),
+                showlegend=False,
+                hoverinfo="skip",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=fc.forecast.index,
+                y=fc.forecast["lower"],
+                mode="lines",
+                line=dict(width=0),
+                fill="tonexty",
+                fillcolor="rgba(99,110,250,0.2)",
+                name="95% interval",
+            )
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=fc.forecast.index,
+                y=fc.forecast["mean"],
+                mode="lines",
+                name=f"Forecast ({fc.best_model})",
+                line=dict(dash="dash"),
+            )
+        )
         fig.update_layout(title="Weekly Sales Forecast", xaxis_title="Week", yaxis_title="Total Sales")
         st.plotly_chart(fig, use_container_width=True)
 
@@ -326,8 +438,10 @@ with tabs[5]:
             st.subheader("Forecast Data")
             st.dataframe(fc.forecast.round(0))
     else:
-        st.warning("Not enough history to forecast. The model needs at least 26 full weeks of data; "
-                   "please select a wider date range.")
+        st.warning(
+            "Not enough history to forecast. The model needs at least 26 full weeks of data; "
+            "please select a wider date range."
+        )
 
 # ---------------------------------------------------------------- churn
 with tabs[6]:
@@ -346,25 +460,40 @@ with tabs[6]:
             """)
         m = churn.metrics
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("ROC-AUC (test)", f"{m['roc_auc']:.3f}",
-                  delta=f"{m['roc_auc'] - m['baseline_recency_auc']:+.3f} vs recency-only")
-        c2.metric("PR-AUC (test)", f"{m['pr_auc']:.3f}", delta=f"base rate {m['churn_rate']:.1%}",
-                  delta_color="off")
+        c1.metric(
+            "ROC-AUC (test)",
+            f"{m['roc_auc']:.3f}",
+            delta=f"{m['roc_auc'] - m['baseline_recency_auc']:+.3f} vs recency-only",
+        )
+        c2.metric(
+            "PR-AUC (test)", f"{m['pr_auc']:.3f}", delta=f"base rate {m['churn_rate']:.1%}", delta_color="off"
+        )
         c3.metric("Precision @ top 10%", f"{m['precision_at_10pct']:.1%}")
         c4.metric("Train / test customers", f"{m['n_train']:,} / {m['n_test']:,}")
 
         st.subheader("Top 10 Customers at Risk of Churning")
         top_churn = churn.scores.head(10).reset_index()
         top_churn["CustomerID"] = top_churn["CustomerID"].astype(str)
-        fig_churn = px.bar(top_churn.sort_values("ChurnProbability"), x="ChurnProbability", y="CustomerID",
-                           orientation="h", title="Top 10 Customers by Churn Probability")
+        fig_churn = px.bar(
+            top_churn.sort_values("ChurnProbability"),
+            x="ChurnProbability",
+            y="CustomerID",
+            orientation="h",
+            title="Top 10 Customers by Churn Probability",
+        )
         fig_churn.update_layout(xaxis_title="Churn Probability", yaxis_title="Customer ID")
         st.plotly_chart(fig_churn, use_container_width=True)
 
         st.subheader("Full Customer Churn Data")
         st.dataframe(churn.scores.reset_index())
-        st.download_button("Download Churn Data", data=convert_df_to_csv(churn.scores.reset_index()),
-                           file_name="customer_churn_data.csv", mime="text/csv")
+        st.download_button(
+            "Download Churn Data",
+            data=convert_df_to_csv(churn.scores.reset_index()),
+            file_name="customer_churn_data.csv",
+            mime="text/csv",
+        )
     else:
-        st.warning("Not enough data to train the churn model. It needs at least 180 days of history and "
-                   "100+ customers with both churned and retained examples. Try a wider date range.")
+        st.warning(
+            "Not enough data to train the churn model. It needs at least 180 days of history and "
+            "100+ customers with both churned and retained examples. Try a wider date range."
+        )
