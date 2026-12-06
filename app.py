@@ -154,6 +154,14 @@ with st.sidebar.expander("Data cleaning report"):
     )
 
 # ---------------------------------------------------------------- filters
+currencies = ["£", "$", "€", "₹"]
+cur = st.sidebar.selectbox(
+    "Currency symbol",
+    currencies,
+    index=0 if source == "Sample dataset" else 1,
+    help="Display only: amounts are not converted. The sample dataset is in GBP (£).",
+)
+
 st.sidebar.header("Filters")
 countries = sorted(df["Country"].unique())
 selected_country = st.sidebar.multiselect("Select Country", options=["All"] + countries, default="All")
@@ -193,7 +201,7 @@ tabs = st.tabs(
 with tabs[0]:
     st.header("Key Performance Indicators")
     c1, c2, c3 = st.columns(3)
-    kpi(c1, "Total Sales", f"${filtered_df['TotalPrice'].sum():,.0f}")
+    kpi(c1, "Total Sales", f"{cur}{filtered_df['TotalPrice'].sum():,.0f}")
     kpi(c2, "Total Orders", f"{filtered_df['InvoiceNo'].nunique():,}")
     kpi(c3, "Unique Customers", f"{filtered_df['CustomerID'].nunique():,}")
     st.divider()
@@ -357,7 +365,7 @@ with tabs[3]:
             orientation="h",
             title="Top 10 Customers by Predicted CLV (Next 12 Months)",
         )
-        fig_clv.update_layout(xaxis_title="Predicted CLV ($)", yaxis_title="Customer ID")
+        fig_clv.update_layout(xaxis_title=f"Predicted CLV ({cur})", yaxis_title="Customer ID")
         st.plotly_chart(fig_clv, use_container_width=True)
 
         st.subheader("How accurate is it? (holdout backtest)")
@@ -369,16 +377,16 @@ with tabs[3]:
                 f"Models were refit on data up to {val['cutoff']:%Y-%m-%d}, then each of "
                 f"{val['n_customers']:,} customers' spend over the next {val['holdout_days']} days was "
                 f"predicted and compared with what they actually spent "
-                f"(${val['actual_total']:,.0f} in total). Penalizer: {val['penalizer']}."
+                f"({cur}{val['actual_total']:,.0f} in total). Penalizer: {val['penalizer']}."
             )
             tbl = val["table"].T
             st.dataframe(
                 tbl.style.format(
                     {
-                        "MAE per customer": "${:,.0f}",
+                        "MAE per customer": cur + "{:,.0f}",
                         "Rank correlation (Spearman)": "{:.3f}",
                         "Top-20% revenue capture": "{:.1%}",
-                        "Total predicted": "${:,.0f}",
+                        "Total predicted": cur + "{:,.0f}",
                     }
                 )
             )
