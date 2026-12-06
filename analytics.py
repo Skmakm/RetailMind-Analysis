@@ -158,24 +158,59 @@ def compute_retention(df: pd.DataFrame) -> pd.DataFrame:
 # --------------------------------------------------------------------------- #
 # Market basket
 # --------------------------------------------------------------------------- #
-def compute_association_rules(df: pd.DataFrame, min_support: float = 0.01) -> pd.DataFrame:
-    """FP-Growth over ALL invoices. Items below min_support are pruned first
-    (they cannot appear in any frequent itemset), which keeps the basket matrix small."""
+BASKET_MIN_INVOICES = 100  # below this, "frequent" patterns are just a handful of individual orders
+BASKET_MIN_COUNT = 5  # an itemset must appear in at least this many invoices, whatever the %
+BASKET_MAX_LEN = 3  # pairs and triples; on the full sample only 2 itemsets are longer
+
+
+def compute_association_rules(
+    df: pd.DataFrame,
+    min_support: float = 0.01,
+    min_count: int = BASKET_MIN_COUNT,
+    max_len: int = BASKET_MAX_LEN,
+) -> pd.DataFrame:
+    """FP-Growth over all invoices.
+
+    The effective support is max(min_support, min_count / n_invoices). A percentage alone breaks on
+    small selections: with 17 invoices, 1% means "appears once", every product qualifies, and a
+    58-item invoice alone has 2^58 subsets. Together with `max_len`, this bounds the work.
+    Items below the support threshold are pruned first, which keeps the basket matrix small.
+    Returns an empty frame if there are fewer than BASKET_MIN_INVOICES invoices.
+    """
     from mlxtend.frequent_patterns import association_rules, fpgrowth
 
     n_invoices = df["InvoiceNo"].nunique()
+    if n_invoices < BASKET_MIN_INVOICES:
+        return pd.DataFrame()
+    support = max(min_support, min_count / n_invoices)
     item_support = df.groupby("Description")["InvoiceNo"].nunique() / n_invoices
-    frequent_items = item_support[item_support >= min_support].index
+    frequent_items = item_support[item_support >= support].index
     d = df[df["Description"].isin(frequent_items)]
     if d.empty:
         return pd.DataFrame()
 
     pairs = d[["InvoiceNo", "Description"]].drop_duplicates()
     basket = pd.Series(True, index=pd.MultiIndex.from_frame(pairs)).unstack(fill_value=False)
-    itemsets = fpgrowth(basket, min_support=min_support, use_colnames=True)
-    if itemsets.empty:
+    itemsets = fpgrowth(basket, min_support=support, use_colnames=True, max_len=max_len)
+    if itemsets.empty or (itemsets["itemsets"].apply(len) > 1).sum() == 0:
         return pd.DataFrame()
     return association_rules(itemsets, metric="lift", min_threshold=1)
+
+
+def rules_to_frame(rules: pd.DataFrame) -> pd.DataFrame:
+    """Make rules serialisable (frozensets become sorted lists) for storing as Parquet."""
+    out = rules[["antecedents", "consequents", "support", "confidence", "lift"]].copy()
+    for col in ("antecedents", "consequents"):
+        out[col] = out[col].apply(sorted)
+    return out
+
+
+def rules_from_frame(stored: pd.DataFrame) -> pd.DataFrame:
+    """Inverse of rules_to_frame."""
+    out = stored.copy()
+    for col in ("antecedents", "consequents"):
+        out[col] = out[col].apply(frozenset)
+    return out
 
 
 def rules_for_product(rules: pd.DataFrame, product: str) -> pd.DataFrame:

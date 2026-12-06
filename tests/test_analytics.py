@@ -146,3 +146,43 @@ def test_predict_clv_only_scores_repeat_customers():
     clv = an.predict_clv(_synthetic(n_customers=400))
     assert clv is not None
     assert (clv["frequency"] > 0).all() and (clv["predicted_clv"] >= 0).all()
+
+
+def _baskets(n_invoices, items_per_invoice):
+    rows = [
+        [str(i), f"S{j}", f"ITEM {j}", 1, pd.Timestamp("2021-01-01"), 1.0, i % 7, "UK"]
+        for i in range(n_invoices)
+        for j in range(items_per_invoice)
+    ]
+    df = pd.DataFrame(rows, columns=an.REQUIRED_COLUMNS)
+    df["TotalPrice"] = 1.0
+    return df
+
+
+def test_basket_skips_tiny_selections():
+    # 17 invoices of 58 items: previously every subset (2^58) was "frequent"
+    assert an.compute_association_rules(_baskets(17, 58)).empty
+
+
+def test_basket_is_bounded_for_large_identical_baskets():
+    import time
+
+    start = time.time()
+    rules = an.compute_association_rules(_baskets(120, 25))
+    assert time.time() - start < 20
+    assert not rules.empty
+    sizes = rules["antecedents"].apply(len) + rules["consequents"].apply(len)
+    assert sizes.max() <= an.BASKET_MAX_LEN
+
+
+def test_precomputed_sample_rules_are_up_to_date():
+    """data/sample_rules.parquet must match a fresh run. Regenerate: scripts/precompute_rules.py"""
+    root = Path(__file__).resolve().parents[1]
+    df, _ = an.clean_transactions(pd.read_parquet(root / "data" / "online_retail.parquet"))
+    fresh = an.rules_to_frame(an.compute_association_rules(df))
+    stored = pd.read_parquet(root / "data" / "sample_rules.parquet")
+    key = ["antecedents", "consequents"]
+    norm = lambda d: d.assign(**{k: d[k].apply(lambda x: "|".join(x)) for k in key}).sort_values(key)  # noqa: E731
+    pd.testing.assert_frame_equal(
+        norm(fresh).reset_index(drop=True), norm(stored).reset_index(drop=True), check_exact=False
+    )
